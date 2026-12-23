@@ -1,0 +1,28 @@
+services:
+  weather:
+    build: .
+    image: ghcr.io/zakeryheugel/zaks-weather:latest
+    container_name: zaks-weather
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # Coordinates whose forecast the dashboard shows. Defaults are Atlanta, GA.
+      LAT: "33.7490"
+      LON: "-84.3880"
+      # Refresh the cache every 10 minutes when the data is older than this.
+      # This never hard-expires: if weather.gov is unreachable the last good
+      # snapshot keeps being served, marked as stale.
+      CACHE_TTL_SECONDS: "600"
+      # Refetch a minute after the TTL passes, so a failed attempt does not
+      # wait a full TTL before retrying.
+      REFRESH_INTERVAL_SECONDS: "60"
+      # Label shown in the page title.
+      LOCATION_LABEL: "Atlanta, GA"
+    volumes:
+      # Named volume: the cache survives container rebuilds and recreation, which
+      # is what keeps the dashboard useful through an internet outage.
+      - weather-cache:/data
+
+volumes:
+  weather-cache:
