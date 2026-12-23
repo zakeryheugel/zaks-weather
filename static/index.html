@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Local Weather Dashboard</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --bg2: #161b22;
+    --bg3: #1c2330;
+    --border: #2d333b;
+    --text: #e6edf3;
+    --text-dim: #8b949e;
+    --accent: #58a6ff;
+    --night: #131a2b;
+    --day: #1a2233;
+    --red: #f85149;
+    --orange: #f0883e;
+    --yellow: #e3c445;
+    --gray-badge: #6e7681;
+    --temp-line: #ffffff;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f6f8fa;
+      --bg2: #ffffff;
+      --bg3: #eaeef2;
+      --border: #d0d7de;
+      --text: #1f2328;
+      --text-dim: #59636e;
+      --night: #e7ecf5;
+      --day: #fdf6e3;
+      --temp-line: #1f2328;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 13px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 8px 10px 40px;
+  }
+  h1 { font-size: 17px; letter-spacing: .5px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--text-dim); margin: 0 0 6px; }
+  .dim { color: var(--text-dim); }
+  .err { color: var(--red); font-size: 12px; }
+  section { margin-top: 14px; }
+  .panel { background: var(--bg2); border: 1px solid var(--border); border-radius: 6px; padding: 10px; }
+
+  /* weather-icons (erikflowers/weather-icons, MIT) - bundled locally, no CDN */
+  @font-face {
+    font-family: "weathericons";
+    src: url("assets/weather-icons/weathericons-regular-webfont.woff2") format("woff2"),
+         url("assets/weather-icons/weathericons-regular-webfont.woff") format("woff");
+    font-weight: normal;
+    font-style: normal;
+    font-display: block;
+  }
+  .wi {
+    font-family: "weathericons";
+    font-style: normal;
+    line-height: 1;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  header.panel { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: baseline; }
+  header .ts { font-size: 12px; color: var(--text-dim); }
+
+  /* ---- staleness banner ---- */
+  #stale-banner {
+    display: none;
+    margin-top: 10px;
+    border: 1px solid var(--orange);
+    border-left-width: 5px;
+    border-radius: 6px;
+    background: var(--bg3);
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+  #stale-banner.show { display: block; }
+  #stale-banner.cold { border-color: var(--red); }
+  #stale-banner .stale-title { font-weight: 700; color: var(--orange); }
+  #stale-banner.cold .stale-title { color: var(--red); }
+  #stale-banner .stale-detail { color: var(--text-dim); margin-top: 2px; }
+
+  .current-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .current-head .wi, td.hicon .wi, .dcard .wi { font-size: 34px; color: var(--text); }
+  .current-head .wi.day { color: var(--yellow); }
+  .current-head .wi.wet { color: var(--accent); }
+  @media (prefers-color-scheme: light) {
+    .current-head .wi, td.hicon .wi, .dcard .wi { color: #1f2328; }
+    .current-head .wi.day { color: #d29922; }
+    .current-head .wi.wet { color: #0969da; }
+  }
+  .current-temp { font-size: 34px; font-weight: 700; }
+  .current-cond { font-size: 14px; }
+  .grid-dense {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 2px 14px;
+    font-size: 12px;
+  }
+  .grid-dense .kv { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px dotted var(--border); padding: 2px 0; }
+  .grid-dense .kv .k { color: var(--text-dim); }
+
+  .alert { border: 1px solid var(--border); border-left-width: 4px; border-radius: 4px; padding: 6px 8px; margin-bottom: 6px; background: var(--bg3); }
+  .alert .ev { font-weight: 700; }
+  .badge { display: inline-block; font-size: 10px; font-weight: 700; color: #fff; border-radius: 3px; padding: 0 5px; margin-left: 6px; vertical-align: 1px; }
+  .sev-extreme { background: var(--red); }
+  .sev-severe { background: var(--orange); }
+  .sev-moderate { background: var(--yellow); color: #222; }
+  .sev-minor, .sev-unknown { background: var(--gray-badge); }
+  .border-extreme { border-left-color: var(--red); }
+  .border-severe { border-left-color: var(--orange); }
+  .border-moderate { border-left-color: var(--yellow); }
+  .border-minor, .border-unknown { border-left-color: var(--gray-badge); }
+  .alert .meta { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+  .no-alerts { color: var(--text-dim); padding: 8px 0; }
+
+  .hourly-scroll { overflow-x: auto; }
+  .hourly-table > summary { cursor: pointer; list-style: none; font-size: 12px; color: var(--text-dim); padding: 6px 0 4px; user-select: none; }
+  .hourly-table > summary::before { content: "\25B8 "; }
+  .hourly-table[open] > summary::before { content: "\25BE "; }
+  .hourly-table > summary::-webkit-details-marker { display: none; }
+  .hourly-table > summary:hover { color: var(--text); }
+  .hourly-table[open] > summary { color: var(--text); }
+  table.hours { border-collapse: collapse; width: 100%; font-size: 12px; min-width: 640px; table-layout: auto; }
+  table.hours th:first-child, table.hours td:first-child { width: 1%; padding-right: 3px; }
+  table.hours th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .5px; color: var(--text-dim); padding: 3px 6px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--bg2); }
+  table.hours td { padding: 2px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  table.hours tr.day { background: var(--day); }
+  table.hours tr.night { background: var(--night); }
+  td.hicon .wi { font-size: 22px; vertical-align: middle; }
+  td.short { white-space: normal; color: var(--text-dim); }
+  .daygroup th.grp {
+    position: sticky; top: 0;
+    background: var(--bg3); color: var(--text);
+    font-size: 11px; letter-spacing: 1px; text-transform: uppercase;
+    text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border);
+  }
+  .spark-wrap { margin: 6px 0; }
+  .spark-wrap svg { width: 100%; height: auto; display: block; }
+  .pop-hot { color: var(--accent); font-weight: 700; }
+  .chart-key { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 10px; color: var(--text-dim); margin-top: 2px; }
+  .chart-key .key-temp, .chart-key .key-pop { display: inline-block; width: 16px; height: 2px; margin-left: 10px; }
+  .chart-key .key-temp { background: var(--temp-line); }
+  .chart-key .key-pop { background: var(--accent); opacity: 0.4; }
+  .chart-key span:first-child { margin-left: 0; }
+
+  .dcard { background: var(--bg2); border: 1px solid var(--border); border-radius: 6px; margin-bottom: 6px; }
+  .dcard > summary { display: flex; align-items: center; gap: 10px; padding: 6px 10px; cursor: pointer; list-style: none; flex-wrap: wrap; }
+  .dcard > summary::-webkit-details-marker { display: none; }
+  .dcard .pname { font-weight: 700; min-width: 110px; }
+  .dcard .ptemp { font-size: 18px; font-weight: 700; min-width: 42px; }
+  .dcard .pwind { min-width: 120px; }
+  .dcard .ptime { margin-left: auto; font-size: 11px; color: var(--text-dim); }
+  .dcard .detail { padding: 4px 10px 8px 54px; font-size: 12px; color: var(--text-dim); border-top: 1px dotted var(--border); }
+  @media (max-width: 540px) { .dcard .ptime { margin-left: 0; flex-basis: 100%; } .dcard .detail { padding-left: 10px; } }
+  .popbadge { font-size: 10px; border: 1px solid var(--accent); color: var(--accent); border-radius: 3px; padding: 0 4px; }
+
+  footer { margin-top: 22px; padding-top: 8px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--text-dim); font-size: 11px; }
+  .src-times { display: flex; flex-direction: column; gap: 2px; }
+  .foot-right { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  .attr { font-size: 11px; color: var(--text-dim); }
+  button#refresh { background: var(--bg3); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 5px 14px; font: inherit; cursor: pointer; }
+  button#refresh:hover { border-color: var(--accent); color: var(--accent); }
+  button#refresh:disabled { color: var(--text-dim); cursor: default; border-color: var(--border); }
+</style>
+</head>
+<body>
+
+<header class="panel" id="hdr">
+  <h1 id="loc-title">Local Weather</h1>
+  <span class="ts" id="hdr-meta"></span>
+</header>
+
+<div id="stale-banner" role="status" aria-live="polite">
+  <div class="stale-title" id="stale-title"></div>
+  <div class="stale-detail" id="stale-detail"></div>
+</div>
+
+<section class="panel" id="sec-alerts"><h2>Active Alerts</h2><div class="dim">Loading…</div></section>
+
+<section class="panel" id="sec-current"><h2>Current Conditions</h2><div class="dim">Loading…</div></section>
+
+<section class="panel" id="sec-hourly"><h2>Hourly Forecast</h2><div class="dim">Loading…</div></section>
+
+<section id="sec-daily"><h2>7-Day Forecast</h2><div class="dim">Loading…</div></section>
+
+<footer>
+  <div class="src-times">
+    <span>Observations: <span id="ts-current">—</span></span>
+    <span>Hourly forecast: <span id="ts-hourly">—</span></span>
+    <span>7-day forecast: <span id="ts-daily">—</span></span>
+    <span>Alerts: <span id="ts-alerts">—</span></span>
+  </div>
+  <div class="foot-right">
+    <span class="attr">Data provided by api.weather.gov (NWS), cached locally</span>
+    <button id="refresh" type="button">↻ Refresh Data</button>
+  </div>
+</footer>
+
+<script>
+"use strict";
+
+// Everything comes from the local server, which reads its own disk cache.
+// No external requests are made from this page.
+const API = {
+  weather: "/api/weather",
+  refresh: "/api/refresh",
+};
+
+// ---------- helpers ----------
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;" }[c]));
+
+function setError(sectionId, msg) {
+  const el = $(sectionId);
+  el.insertAdjacentHTML("beforeend", `<div class="err">⚠ ${esc(msg)}</div>`);
+}
+function clearSection(sectionId) {
+  const el = $(sectionId);
+  el.querySelectorAll("h2 ~ *").forEach(n => n.remove());
+  return el;
+}
+
+// metric object {value, unitCode} → display string
+function mVal(obj, kind) {
+  if (!obj || obj.value == null) return "—";
+  const v = obj.value;
+  switch (kind) {
+    case "temp":  return `${Math.round(v * 9 / 5 + 32)}°F`;
+    case "pa":    return `${(v / 3377).toFixed(1)} inHg / ${(v / 100).toFixed(0)} hPa`;
+    case "kmh":   return `${Math.round(v * 0.621371)} mph`;
+    case "m":     return `${(v / 1609.34).toFixed(1)} mi`;
+    case "pct":   return `${Math.round(v)}%`;
+    default:      return String(v);
+  }
+}
+function mNum(obj) { return obj && obj.value != null ? obj.value : null; }
+
+function compass(deg) {
+  if (deg == null) return "—";
+  const pts = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
+  return pts[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16];
+}
+
+// 24h local time, e.g. "18:30"
+function fmtTime(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+}
+function fmtDateTime(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return `${fmtTime(iso)} ${d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}`;
+}
+function fmtAge(seconds) {
+  if (seconds == null) return "never";
+  const s = Math.round(seconds);
+  if (s < 60) return `${s}s ago`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${s % 60}s ago`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h}h ${m % 60}m ago`;
+  return `${Math.floor(h / 24)}d ${h % 24}h ago`;
+}
+
+// NWS icon URL → weather-icons glyph (the font can't render a URL).
+function nwsGlyph(url) {
+  if (!url) return { glyph: "F041", tone: "" };
+  const night = /\/night\//.test(url);
+  const m = url.match(/\/land\/(?:day|night)\/([^?,\/]+)/);
+  const code = m ? m[1] : "";
+  const map = {
+    skc: night ? "F02E" : "F00D",
+    fw:  night ? "F02E" : "F00D",
+    sct: "F002", bkn: "F002",
+    ovc: "F041",
+    ra: "F019", dz: "F01C", drizzle: "F01C",
+    ts: "F01E", tsra: "F01E", bkn_ts: "F01E",
+    sn: "F01B", snow: "F01B",
+    ip: "F017", fzraining: "F017", sleet: "F017", frzk: "F017",
+    wind: "F021", blowing_dust: "F021", blowing_sand: "F021",
+    fog: "F014", mi: "F014", br: "F014",
+    hi_dust: "F021", hi_shower_clouds: "F002",
+  };
+  if (map[code]) return { glyph: map[code], tone: "" };
+  const t = url.toLowerCase();
+  if (/thunder|tsra|^ts/.test(t)) return { glyph: "F01E", tone: "wet" };
+  if (/snow|sleet|wintry|fzr|\bip\b/.test(t)) return { glyph: "F01B", tone: "wet" };
+  if (/rain|shower/.test(t)) return { glyph: "F019", tone: "wet" };
+  if (/drizzle/.test(t)) return { glyph: "F01C", tone: "wet" };
+  if (/fog|mist|haze/.test(t)) return { glyph: "F014", tone: "wet" };
+  if (/overcast|ovc|cloudy|bkn/.test(t)) return { glyph: "F041", tone: "" };
+  if (/clear|skc|fw/.test(t)) return { glyph: night ? "F02E" : "F00D", tone: night ? "" : "day" };
+  return { glyph: "F041", tone: "" };
+}
+function wiGlyph(url, sizePx) {
+  const g = nwsGlyph(url);
+  const style = sizePx ? ` style="font-size:${sizePx}px"` : "";
+  return `<span class="wi ${g.tone}" aria-hidden="true"${style}>&#x${g.glyph};</span>`;
+}
+
+// ---------- renderers (all read the cache payload shapes verbatim) ----------
+
+function renderHeader(payload) {
+  const loc = payload.location || {};
+  const label = loc.label || "Local";
+  const grid = payload.grid;
+  const office = (payload.forecastOffice || "").split("/").pop();
+  $("loc-title").textContent = grid && office
+    ? `${label} — ${grid.id} ${grid.x},${grid.y} / NWS ${office}`
+    : label;
+  const c = payload.cache || {};
+  $("hdr-meta").textContent = c.available
+    ? `Last updated ${fmtDateTime(c.fetchedAt)} (${fmtAge(c.ageSeconds)})`
+    : "No cached data yet";
+}
+
+function renderStaleBanner(payload) {
+  const banner = $("stale-banner");
+  const c = payload.cache || {};
+  banner.classList.remove("show", "cold");
+
+  if (!c.available) {
+    banner.classList.add("show", "cold");
+    $("stale-title").textContent = "No weather data available";
+    const detail = c.error
+      ? `The server could not reach api.weather.gov: ${c.error}`
+      : "Waiting for the first successful fetch.";
+    $("stale-detail").textContent =
+      `${detail} Last attempt: ${c.lastAttempt ? fmtDateTime(c.lastAttempt) : "never"}. ` +
+      "The dashboard will keep retrying and will recover automatically.";
+    return;
+  }
+
+  if (c.stale) {
+    banner.classList.add("show");
+    $("stale-title").textContent =
+      `Showing cached data — ${fmtAge(c.ageSeconds)}`;
+    const detail = c.error
+      ? `Refresh is failing (${c.error}). Data below is from ${fmtDateTime(c.fetchedAt)}.`
+      : `Data below is from ${fmtDateTime(c.fetchedAt)}; the next refresh is pending.`;
+    $("stale-detail").textContent = detail;
+  }
+}
+
+function renderSourceTimes(payload) {
+  const sections = payload.sections || {};
+  const set = (id, iso) => { $(id).textContent = iso ? fmtDateTime(iso) : "—"; };
+  set("ts-current", sections.current?.data?.properties?.timestamp);
+  set("ts-hourly", sections.hourly?.data?.properties?.updateTime);
+  set("ts-daily", sections.daily?.data?.properties?.updateTime);
+  set("ts-alerts", sections.alerts?.data?.updated);
+}
+
+function renderCurrent(section) {
+  const el = clearSection("sec-current");
+  if (!section?.data) { setError("sec-current", "current conditions unavailable"); return; }
+  const p = section.data.properties || {};
+  const feel = mNum(p.windChill) != null ? ["Feels like (wind chill)", mVal(p.windChill, "temp")]
+           : mNum(p.heatIndex)  != null ? ["Feels like (heat index)", mVal(p.heatIndex, "temp")]
+           : null;
+  const gust = mNum(p.windGust) != null ? ["Gusts", mVal(p.windGust, "kmh")] : null;
+
+  let clouds = "—";
+  if (Array.isArray(p.cloudLayers) && p.cloudLayers.length) {
+    clouds = p.cloudLayers.map(l => {
+      const amt = (l.amount || "").replace("FEW","1-2/8").replace("SCT","3-4/8").replace("BKN","5-7/8").replace("OVC","8/8").replace("BLK","0/8").replace("SKC","SKC");
+      const base = l.base && l.base.value != null ? ` @ ${Math.round(l.base.value * 3.28084)} ft` : "";
+      return `${amt}${base}`;
+    }).join(", ");
+  }
+
+  const station = (section.data.properties?.station || "").replace(/^https?:\/\/api\.weather\.gov\/stations\//, "");
+  const rows = [
+    feel,
+    ["Dewpoint", mVal(p.dewpoint, "temp")],
+    ["Rel. humidity", mVal(p.relativeHumidity, "pct")],
+    ["Wind", `${p.windSpeed?.value != null ? mVal(p.windSpeed, "kmh") : "—"} ${p.windDirection?.value != null ? "(" + compass(p.windDirection.value) + " " + Math.round(p.windDirection.value) + "°)" : ""}`.trim()],
+    gust,
+    ["Barometric pressure", mVal(p.barometricPressure, "pa")],
+    ["Visibility", mVal(p.visibility, "m")],
+    ["Cloud layers", clouds],
+    station ? ["Station", station] : null,
+  ].filter(Boolean);
+
+  el.insertAdjacentHTML("beforeend", `
+    <div class="current-head">
+      ${wiGlyph(p.icon, 56)}
+      <div>
+        <div class="current-temp">${p.temperature?.value != null ? mVal(p.temperature, "temp") : "—"}</div>
+        <div class="current-cond">${esc(p.textDescription || "")}</div>
+      </div>
+    </div>
+    <div class="grid-dense">
+      ${rows.map(([k, v]) => `<div class="kv"><span class="k">${esc(k)}</span><span>${esc(v)}</span></div>`).join("")}
+    </div>`);
+}
+
+function renderAlerts(section) {
+  const el = clearSection("sec-alerts");
+  const feats = section?.data?.features || [];
+  if (!feats.length) {
+    el.style.display = "none";
+    return;
+  }
+  el.style.display = "";
+  el.insertAdjacentHTML("beforeend", feats.map(f => {
+    const pr = f.properties || {};
+    const sev = (pr.severity || "unknown").toLowerCase();
+    const cls = ["extreme","severe","moderate","minor"].includes(sev) ? sev : "unknown";
+    return `<div class="alert border-${cls}">
+      <span class="ev">${esc(pr.event)}</span><span class="badge sev-${cls}">${esc(pr.severity)}</span>
+      <div>${esc(pr.headline || "")}</div>
+      <div class="meta">${esc(fmtDateTime(pr.onset))} → ${esc(fmtDateTime(pr.expires))}</div>
+      <div class="meta">${esc(pr.areaDesc || "")}</div>
+    </div>`;
+  }).join(""));
+}
+
+function renderHourly(section) {
+  const el = clearSection("sec-hourly");
+  const periods = section?.data?.properties?.periods;
+  if (!Array.isArray(periods) || !periods.length) {
+    el.insertAdjacentHTML("beforeend", `<div class="dim">No hourly forecast available.</div>`);
+    return;
+  }
+  window.__hourly = section;
+  const now = Date.now();
+  const upcoming = periods.filter(p => new Date(p.startTime).getTime() > now).slice(0, 48);
+  if (!upcoming.length) {
+    el.insertAdjacentHTML("beforeend", `<div class="dim">No upcoming hourly periods.</div>`);
+    return;
+  }
+  const periods_ = upcoming;
+
+  // inline SVG temperature line chart with labeled axes
+  const temps = periods_.map(p => p.temperature);
+  const tMin = Math.min(...temps), tMax = Math.max(...temps);
+  // at slim viewports the whole SVG scales down; use a smaller viewBox and
+  // larger relative fonts so axis labels stay legible
+  const slim = window.innerWidth < 700;
+  const W = slim ? 480 : 900, H = slim ? 76 : 70;
+  const F = slim ? 13 : 10;
+  const padT = slim ? 14 : 8, padB = slim ? 20 : 16, padL = slim ? 40 : 32, padR = slim ? 36 : 26;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const xAt = i => padL + i * plotW / (temps.length - 1);
+  const yAt = t => padT + (tMax === tMin ? plotH / 2 : (1 - (t - tMin) / (tMax - tMin)) * plotH);
+  const pts = temps.map((t, i) => `${xAt(i).toFixed(1)},${yAt(t).toFixed(1)}`).join(" ");
+  // temp axis: dashed guides + labels at the data high and low
+  const tempAxis = [
+    { y: yAt(tMax), label: `${tMax}°`, top: true },
+    { y: yAt(tMin), label: `${tMin}°`, top: false },
+  ].map(l => {
+    const ty = l.top ? Math.max(l.y + 3, F + 1) : l.y + 3;
+    return `<line x1="${padL}" y1="${l.y.toFixed(1)}" x2="${W - padR}" y2="${l.y.toFixed(1)}" stroke="var(--border)" stroke-width="0.5" stroke-dasharray="2,3"/><text x="${padL - 4}" y="${ty.toFixed(1)}" font-size="${F}" fill="var(--text-dim)" text-anchor="end">${l.label}</text>`;
+  }).join("");
+  // PoP scale on the right edge: 0-100%
+  const popAxis = [0, 100].map(v => {
+    const y = H - padB - v / 100 * plotH;
+    const ty = v === 100 ? Math.max(y + 3, F + 1) : y + 3;
+    return `<text x="${W - padR + 4}" y="${ty.toFixed(1)}" font-size="${F}" fill="var(--accent)" opacity="0.7" text-anchor="start">${v}%</text>`;
+  }).join("");
+  // time axis: hour ticks every 6h (12h when slim), no dates
+  let timeAxis = "";
+  periods_.forEach((p, i) => {
+    const h = new Date(p.startTime).getHours();
+    if (h % (slim ? 12 : 6) !== 0) return;
+    const x = xAt(i);
+    timeAxis += `<line x1="${x.toFixed(1)}" y1="${H - padB}" x2="${x.toFixed(1)}" y2="${H - padB + 3}" stroke="var(--text-dim)" stroke-width="0.5"/><text x="${x.toFixed(1)}" y="${H - 4}" font-size="${F}" fill="var(--text-dim)" text-anchor="middle">${String(h).padStart(2, "0")}:00</text>`;
+  });
+  const pops = periods_.map(p => p.probabilityOfPrecipitation?.value ?? 0);
+  const popPts = pops.map((v, i) => `${xAt(i).toFixed(1)},${(H - padB - v / 100 * plotH).toFixed(1)}`).join(" ");
+  const legend = `<div class="chart-key"><span class="key-temp"></span>Temp (${tMin}–${tMax}°F)<span class="key-pop"></span>PoP % (0–100)</div>`;
+  const spark = `<div class="spark-wrap" title="Temp range ${tMin}-${tMax}F over the next 48 h">
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Temperature and precipitation chance line chart over the next 48 hours">
+      ${tempAxis}${timeAxis}${popAxis}
+      <polyline points="${popPts}" fill="none" stroke="var(--accent)" stroke-width="1.5" opacity="0.4"/>
+      <polyline points="${pts}" fill="none" stroke="var(--temp-line)" stroke-width="1.5"/>
+    </svg></div>
+    ${legend}`;
+
+  let html = spark + `<details class="hourly-table">
+    <summary>Detailed Report</summary>
+    <div class="hourly-scroll"><table class="hours"><thead><tr>
+    <th>Time</th><th></th><th>Temp</th><th>PoP</th><th>Wind</th><th>Hum</th><th>Dewp</th><th>Sky</th>
+  </tr></thead><tbody>`;
+
+  let lastDay = "";
+  for (const p of periods_) {
+    const d = new Date(p.startTime);
+    const dayKey = d.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+    if (dayKey !== lastDay) {
+      html += `<tr class="daygroup"><th class="grp" colspan="8">${esc(dayKey)}</th></tr>`;
+      lastDay = dayKey;
+    }
+    const hhmm = fmtTime(p.startTime);
+    const label = hhmm === "00:00" ? `${d.toLocaleDateString(undefined, { weekday: "short" }).toUpperCase()} ${hhmm}` : hhmm;
+    const pop = p.probabilityOfPrecipitation?.value;
+    const popTxt = pop ? `${pop}%` : "—";
+    const popCls = pop >= 40 ? ` class="pop-hot"` : "";
+    const dewF = p.dewpoint?.value != null ? Math.round(p.dewpoint.value * 9 / 5 + 32) + "°" : "—";
+    html += `<tr class="${p.isDaytime ? "day" : "night"}">
+      <td>${label}</td>
+      <td class="hicon">${wiGlyph(p.icon, 22)}</td>
+      <td>${p.temperature}°</td>
+      <td${popCls}>${popTxt}</td>
+      <td>${esc(p.windDirection || "-")} ${esc(p.windSpeed || "-")}</td>
+      <td>${p.relativeHumidity?.value != null ? p.relativeHumidity.value + "%" : "—"}</td>
+      <td>${dewF}</td>
+      <td class="short">${esc(p.shortForecast)}</td>
+    </tr>`;
+  }
+  html += "</tbody></table></div></details>";
+  el.insertAdjacentHTML("beforeend", html);
+}
+
+function renderDaily(section) {
+  const el = clearSection("sec-daily");
+  const periods = section?.data?.properties?.periods;
+  if (!Array.isArray(periods) || !periods.length) {
+    el.insertAdjacentHTML("beforeend", `<div class="dim">No forecast available.</div>`);
+    return;
+  }
+  el.insertAdjacentHTML("beforeend", periods.map((p, i) => {
+    const pop = p.probabilityOfPrecipitation?.value;
+    const popBadge = pop ? `<span class="popbadge">${pop}% PoP</span>` : "";
+    return `<details class="dcard"${i === 0 ? " open" : ""}>
+      <summary>
+        ${wiGlyph(p.icon, 34)}
+        <span class="pname">${esc(p.name)}</span>
+        <span class="ptemp">${p.temperature}°</span>
+        ${popBadge}
+        <span class="pwind dim">${esc(p.windDirection || "-")} ${esc(p.windSpeed || "-")}</span>
+        <span class="dim">${esc(p.shortForecast)}</span>
+        <span class="ptime">${fmtTime(p.startTime)}-${fmtTime(p.endTime)}</span>
+      </summary>
+      <div class="detail">${esc(p.detailedForecast)}</div>
+    </details>`;
+  }).join(""));
+}
+
+// ---------- load orchestration ----------
+
+let latest = null;
+
+function render(payload) {
+  latest = payload;
+  try { renderHeader(payload); } catch (e) { console.error(e); }
+  try { renderStaleBanner(payload); } catch (e) { console.error(e); }
+  try { renderSourceTimes(payload); } catch (e) { console.error(e); }
+
+  const sections = payload.sections || {};
+  const cache = payload.cache || {};
+
+  if (!cache.available) {
+    // Nothing cached yet: show the error state in every section rather than
+    // leaving "Loading…" forever.
+    ["sec-current", "sec-alerts", "sec-hourly", "sec-daily"].forEach(id => clearSection(id));
+    const reason = cache.error || "no data has been fetched yet";
+    setError("sec-current", reason);
+    setError("sec-hourly", reason);
+    setError("sec-daily", reason);
+    $("sec-alerts").style.display = "none";
+    return;
+  }
+
+  const sectionErrors = payload.errors || {};
+  for (const key of ["current", "hourly", "daily"]) {
+    if (!sections[key]?.data) {
+      setError({ current: "sec-current", hourly: "sec-hourly", daily: "sec-daily" }[key],
+               sectionErrors[key] || `${key} data unavailable`);
+    }
+  }
+
+  try { renderCurrent(sections.current); } catch (e) { setError("sec-current", e.message); }
+  try { renderAlerts(sections.alerts); }  catch (e) { setError("sec-alerts", e.message); }
+  try { renderHourly(sections.hourly); }  catch (e) { setError("sec-hourly", e.message); }
+  try { renderDaily(sections.daily); }    catch (e) { setError("sec-daily", e.message); }
+}
+
+async function load() {
+  const res = await fetch(API.weather, { headers: { Accept: "application/json" } });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+async function boot() {
+  try {
+    render(await load());
+  } catch (e) {
+    setError("sec-current", `Could not load cached weather: ${e.message}`);
+  }
+}
+
+$("refresh").addEventListener("click", async () => {
+  const btn = $("refresh");
+  btn.disabled = true;
+  btn.textContent = "↻ Refreshing…";
+  try {
+    const res = await fetch(API.refresh, { method: "POST" });
+    const body = await res.json();
+    render(await load());
+    if (!body.ok) {
+      setError("sec-current", body.cache?.error || "refresh failed; showing cached data");
+    }
+  } catch (e) {
+    setError("sec-current", `Refresh failed: ${e.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "↻ Refresh Data";
+  }
+});
+
+let resizeTimer;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (latest?.sections?.hourly) renderHourly(latest.sections.hourly);
+  }, 250);
+});
+
+// Poll the local cache so a background refresh shows up without a manual click.
+const POLL_MS = 60000;
+setInterval(async () => {
+  try {
+    const payload = await load();
+    const changed = JSON.stringify(payload.sections) !== JSON.stringify(latest?.sections);
+    render(payload);
+    if (changed) console.log("cache updated");
+  } catch (e) {
+    console.warn("poll failed:", e.message);
+  }
+}, POLL_MS);
+
+boot();
+</script>
+</body>
+</html>
