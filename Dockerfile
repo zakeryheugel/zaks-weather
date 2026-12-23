@@ -1,7 +1,11 @@
-# syntax=docker/dockerfile:1
-
 # Single image, single process: Flask serves the static page, exposes the cached
 # JSON, and does the weather.gov fetches itself. No nginx, no supervisor, no cron.
+#
+# Deliberately no "# syntax=docker/dockerfile:1" line. Nothing here needs a
+# BuildKit-only feature, and that directive makes BuildKit pull an external
+# builder image before it reads anything else -- which turns a plain build into
+# a registry round-trip that fails outright on a broken credential helper or an
+# offline machine. Keeping the build local also means it works during an outage.
 FROM python:3.13-slim
 
 # Unbuffered logs + no .pyc noise: this is a long-running single-purpose process.
