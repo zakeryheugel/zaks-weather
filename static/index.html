@@ -419,7 +419,7 @@ function renderAlerts(section) {
       <span class="ev">${esc(pr.event)}</span><span class="badge sev-${cls}">${esc(pr.severity)}</span>
       <div>${esc(pr.headline || "")}</div>
       <div class="meta">${esc(fmtDateTime(pr.onset))} → ${esc(fmtDateTime(pr.expires))}</div>
-      <div class="meta">${esc(pr.areaDesc || "")}</div>
+      <div class="meta">${esc(pr.description || "")}</div>
     </div>`;
   }).join(""));
 }
