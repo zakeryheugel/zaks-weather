@@ -1,6 +1,5 @@
 services:
   weather:
-    build: .
     image: ghcr.io/zakeryheugel/zaks-weather:latest
     container_name: zaks-weather
     restart: unless-stopped
